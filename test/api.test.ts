@@ -138,12 +138,9 @@ describe('games', () => {
 	it('lets a second player join once, and nobody else', async () => {
 		assert.equal((await call('POST', `/api/games/${gameId}/players`, { token: alice.token })).status, 409);
 
-		assert.equal((await call('POST', `/api/games/${gameId}/shots`, { token: alice.token, body: { x: 0, y: 0 } })).status, 409);
-
 		const join = await call('POST', `/api/games/${gameId}/players`, { token: bob.token });
 		assert.equal(join.status, 201);
-		assert.equal(join.data.game.status, 'playing');
-		assert.equal(join.data.game.turn, alice.user.id);
+		assert.equal(join.data.game.status, 'placing');
 
 		assert.equal((await call('POST', `/api/games/${gameId}/players`, { token: carol.token })).status, 409);
 		assert.equal((await call('GET', `/api/games/${gameId}`, { token: carol.token })).status, 403);
@@ -155,12 +152,24 @@ describe('games', () => {
 		assert.deepEqual(data.game.boards[bob.user.id].ships, []);
 	});
 
-	it('enforces turns, bounds and repeats', async () => {
-		await db.games.updateOne(
-			{ _id: new ObjectId(gameId) },
-			{ $set: { 'players.0.board': { ships: cornerFleet, shots: [] }, 'players.1.board': { ships: cornerFleet, shots: [] } } }
-		);
+	it('checks ship placement before the game starts', async () => {
+		const overlapping = cornerFleet.map((ship) => ({ ...ship, y: 0 }));
+		assert.equal((await call('POST', `/api/games/${gameId}/ships`, { token: alice.token, body: { ships: overlapping } })).status, 400);
+		assert.equal((await call('POST', `/api/games/${gameId}/ships`, { token: carol.token, body: { ships: cornerFleet } })).status, 403);
 
+		assert.equal((await call('POST', `/api/games/${gameId}/shots`, { token: alice.token, body: { x: 0, y: 0 } })).status, 409);
+
+		const aliceReady = await call('POST', `/api/games/${gameId}/ships`, { token: alice.token, body: { ships: cornerFleet } });
+		assert.equal(aliceReady.status, 200);
+		assert.equal(aliceReady.data.game.status, 'placing');
+		assert.equal((await call('POST', `/api/games/${gameId}/ships`, { token: alice.token, body: { ships: cornerFleet } })).status, 409);
+
+		const bobReady = await call('POST', `/api/games/${gameId}/ships`, { token: bob.token, body: { ships: cornerFleet } });
+		assert.equal(bobReady.data.game.status, 'playing');
+		assert.equal(bobReady.data.game.turn, alice.user.id);
+	});
+
+	it('enforces turns, bounds and repeats', async () => {
 		assert.equal((await call('POST', `/api/games/${gameId}/shots`, { token: bob.token, body: { x: 9, y: 9 } })).status, 409);
 		assert.equal((await call('POST', `/api/games/${gameId}/shots`, { token: alice.token, body: { x: 10, y: 0 } })).status, 400);
 

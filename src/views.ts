@@ -32,6 +32,11 @@ export function toGameView(game: GameDoc, viewerId: string | null) {
 
 	return {
 		...toGameSummary(game),
+		players: game.players.map((player) => ({
+			id: player.userId.toHexString(),
+			username: player.username,
+			ready: player.ready
+		})),
 		you: isPlayer ? viewerId : null,
 		boards
 	};

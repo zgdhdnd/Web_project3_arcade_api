@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { FLEET, isValidFleet, type ShipName } from '@jakechen/arcade-core';
 import { z } from 'zod';
 
 export function validate<T extends z.ZodType>(target: 'json' | 'param', schema: T) {
@@ -38,3 +39,22 @@ export const gameIdSchema = z.object({
 const coordinate = z.int().min(0).max(9);
 
 export const shotSchema = z.object({ x: coordinate, y: coordinate });
+
+const shipNames = FLEET.map((ship) => ship.name) as [ShipName, ...ShipName[]];
+
+export const shipsSchema = z
+	.object({
+		ships: z.array(
+			z.object({
+				name: z.enum(shipNames),
+				size: z.int(),
+				x: coordinate,
+				y: coordinate,
+				horizontal: z.boolean()
+			})
+		)
+	})
+	.refine((body) => isValidFleet(body.ships), {
+		message: 'Place all five ships once each, inside the board and without overlapping.',
+		path: ['ships']
+	});

@@ -15,12 +15,13 @@ export interface SessionDoc {
 	expiresAt: Date;
 }
 
-export type GameStatus = 'waiting' | 'playing' | 'finished';
+export type GameStatus = 'waiting' | 'placing' | 'playing' | 'finished';
 
 export interface PlayerDoc {
 	userId: ObjectId;
 	username: string;
 	board: BattleshipBoard;
+	ready: boolean;
 }
 
 export interface GameDoc {

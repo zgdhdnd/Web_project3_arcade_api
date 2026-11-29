@@ -4,14 +4,15 @@ import {
 	isSunk,
 	isValidShot,
 	shipAt,
-	updateBoard
+	updateBoard,
+	type BattleshipBoard
 } from '@jakechen/arcade-core';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { ObjectId } from 'mongodb';
 import { requireUser, type AppEnv, type PublicUser } from '../auth.ts';
 import type { Db, GameDoc, PlayerDoc } from '../db.ts';
-import { gameIdSchema, shotSchema, validate } from '../validation.ts';
+import { gameIdSchema, shipsSchema, shotSchema, validate } from '../validation.ts';
 import { toGameSummary, toGameView } from '../views.ts';
 
 const LIST_LIMIT = 20;
@@ -72,7 +73,7 @@ export function gameRoutes(db: Db) {
 		const game: GameDoc = {
 			_id: new ObjectId(),
 			status: 'waiting',
-			players: [{ userId: new ObjectId(user.id), username: user.username, board: createRandomBoard() }],
+			players: [{ userId: new ObjectId(user.id), username: user.username, board: createRandomBoard(), ready: false }],
 			spareBoard: createRandomBoard(),
 			turn: null,
 			winner: null,
@@ -108,14 +109,36 @@ export function gameRoutes(db: Db) {
 			return c.json({ error: 'This game already has two players.' }, 409);
 		}
 
-		const joining: PlayerDoc = { userId: new ObjectId(user.id), username: user.username, board: game.spareBoard };
+		const joining: PlayerDoc = { userId: new ObjectId(user.id), username: user.username, board: game.spareBoard, ready: false };
 		const saved = await saveIfUnchanged(game, {
 			players: [...game.players, joining],
 			spareBoard: null,
-			status: 'playing',
-			turn: game.players[0].userId
+			status: 'placing'
 		});
 		return c.json({ game: toGameView(saved, user.id) }, 201);
+	});
+
+	app.post('/:id/ships', validate('param', gameIdSchema), validate('json', shipsSchema), async (c) => {
+		const user = requireUser(c.var.user);
+		const game = await findGame(c.req.valid('param').id);
+		const index = requirePlayer(game, user);
+
+		if (game.status !== 'waiting' && game.status !== 'placing') {
+			return c.json({ error: "Ships can't be moved once the game has started." }, 409);
+		}
+		if (game.players[index].ready) {
+			return c.json({ error: 'Your ships are already locked in.' }, 409);
+		}
+
+		const board: BattleshipBoard = { ships: c.req.valid('json').ships, shots: [] };
+		const players = game.players.map((player, i) => (i === index ? { ...player, board, ready: true } : player));
+		const everyoneReady = players.length === 2 && players.every((player) => player.ready);
+
+		const saved = await saveIfUnchanged(game, {
+			players,
+			...(everyoneReady && { status: 'playing', turn: players[0].userId })
+		});
+		return c.json({ game: toGameView(saved, user.id) }, 200);
 	});
 
 	app.post('/:id/shots', validate('param', gameIdSchema), validate('json', shotSchema), async (c) => {
